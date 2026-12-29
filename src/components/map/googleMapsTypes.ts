@@ -5,7 +5,14 @@ export interface GoogleLatLngLiteral {
   lng: number;
 }
 
+export interface GoogleMapTypeStyle {
+  featureType?: string;
+  elementType?: string;
+  stylers: Array<{ color?: string; visibility?: "on" | "off" | "simplified"; weight?: number }>;
+}
+
 export interface GoogleMapOptions {
+  backgroundColor?: string;
   center: GoogleLatLngLiteral;
   clickableIcons?: boolean;
   disableDefaultUI?: boolean;
@@ -17,9 +24,12 @@ export interface GoogleMapOptions {
   mapTypeId?: string;
   maxZoom?: number;
   minZoom?: number;
+  /** JSON `styles` only apply to a raster map. */
+  renderingType?: "RASTER" | "VECTOR";
   scaleControl?: boolean;
   scrollwheel?: boolean;
   streetViewControl?: boolean;
+  styles?: GoogleMapTypeStyle[];
   zoom?: number;
   zoomControl?: boolean;
 }

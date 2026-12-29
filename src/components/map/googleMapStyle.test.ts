@@ -1,21 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  LINE_MAP_STYLE,
+  MAP_BACKGROUND,
   getGoogleMapsScriptUrl,
-  getMapAtmosphereClass,
   minZoomToAvoidHorizontalWorldRepeat,
 } from "./googleMapStyle";
 
 describe("google map style", () => {
-  it("uses the quiet map atmosphere states", () => {
-    expect(
-      getMapAtmosphereClass({ playbackStatus: "playing" }),
-    ).toBe("google-map-playing");
-    expect(
-      getMapAtmosphereClass({ playbackStatus: "paused" }),
-    ).toBe("google-map-idle");
-    expect(
-      getMapAtmosphereClass({ playbackStatus: "idle" }),
-    ).toBe("google-map-idle");
+  it("draws the map flat: no icons, no points of interest, a faint land on a black sea", () => {
+    const find = (featureType: string | undefined, elementType: string) =>
+      LINE_MAP_STYLE.find(
+        (rule) => rule.featureType === featureType && rule.elementType === elementType,
+      )?.stylers;
+
+    expect(find(undefined, "labels.icon")).toEqual([{ visibility: "off" }]);
+    expect(find("landscape", "geometry")).toEqual([{ color: "#180100" }]);
+    expect(find("water", "geometry")).toEqual([{ color: MAP_BACKGROUND }]);
+    expect(LINE_MAP_STYLE.find((rule) => rule.featureType === "poi")?.stylers).toEqual([
+      { visibility: "off" },
+    ]);
   });
 
   it("raises minimum zoom on wide viewports to avoid repeated world strips", () => {

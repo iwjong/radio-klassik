@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useCurrentStation, useStore } from "../store/useStore";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type Hls from "hls.js";
+import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
+import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CaretUp } from "@phosphor-icons/react/dist/csr/CaretUp";
+import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
+import { Play } from "@phosphor-icons/react/dist/csr/Play";
+import { SkipBack } from "@phosphor-icons/react/dist/csr/SkipBack";
+import { SkipForward } from "@phosphor-icons/react/dist/csr/SkipForward";
+import { healthView, useCurrentStation, useStore } from "../store/useStore";
 import { reportClick } from "../lib/radioBrowser";
 import { countryName } from "../lib/geo";
 import { useNowPlaying } from "../hooks/useNowPlaying";
@@ -10,33 +18,36 @@ import {
   getNowPlayingPrimaryMapLine,
   resolveMetadataPacingTransition,
   type NowPlayingMetadata,
-  type MetadataPacingPhase,
   type MetadataPacingState,
 } from "../lib/metadata";
 import { getListeningPresentation } from "../lib/listeningPresentation";
+import { playsHlsNatively } from "../lib/streamHealth";
+import { preloadTuner, startStatic, stopStatic, unlockTuner } from "../lib/tuner";
+import type { Station } from "../lib/types";
+
+/** A stream that gives no sound for this long is off air. */
+const STALL_MS = 15_000;
 
 export function Player() {
   const station = useCurrentStation();
   const status = useStore((s) => s.playbackStatus);
   const volume = useStore((s) => s.volume);
+  const health = useStore((s) => s.health);
+  const tuningSound = useStore((s) => s.tuningSound);
   const setStatus = useStore((s) => s.setPlaybackStatus);
   const setVolume = useStore((s) => s.setVolume);
+  const setHealth = useStore((s) => s.setHealth);
   const pushRecent = useStore((s) => s.pushRecent);
   const selectStation = useStore((s) => s.selectStation);
   const stations = useStore((s) => s.stations);
-  const focusMode = useStore((s) => s.focusMode);
-  const toggleFocusMode = useStore((s) => s.toggleFocusMode);
   const setMapLiveLabel = useStore((s) => s.setMapLiveLabel);
-  const nowPlaying = useNowPlaying(station);
-  const pacedNowPlaying = usePacedMetadata(nowPlaying);
-  const nowPlayingKey = useMemo(
-    () => getMetadataDisplayKey(pacedNowPlaying.metadata),
-    [pacedNowPlaying.metadata],
-  );
+  const meta = usePacedMetadata(useNowPlaying(station));
 
+  const [open, setOpen] = useState(false);
+  /** Goes up by one when the listener asks to try a silent stream again. */
+  const [attempt, setAttempt] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  /** After first `playing`, ignore `waiting` for status — streams stutter and would flip loading/playing constantly. */
-  const playbackEstablishedRef = useRef(false);
+
   const country = station ? station.country || countryName(station.countryCode) || "" : "";
   const presentation = useMemo(
     () => getListeningPresentation(station, status, country),
@@ -46,35 +57,35 @@ export function Player() {
   const togglePlay = useCallback(() => {
     const a = audioRef.current;
     if (!a || !station) return;
-    if (isMixedContentBlocked(station.url)) {
-      setStatus("error");
-      return;
-    }
-    if (a.paused) {
-      a.play().catch(() => setStatus("error"));
+    if (status === "error") {
+      setAttempt((n) => n + 1);
+    } else if (a.paused) {
+      a.play().catch((error: unknown) => {
+        if (!isPlayInterrupted(error) && !isPlayRefused(error)) setStatus("error");
+      });
     } else {
       a.pause();
     }
-  }, [station, setStatus]);
+  }, [station, status, setStatus]);
 
+  /** Previous or next station, passing over the ones that are off air. */
   const nextStation = useCallback(
     (dir: 1 | -1) => {
-      if (!stations.length) return;
       const currentId = station?.id ?? null;
-      if (!currentId) {
-        selectStation(stations[0].id);
-        return;
-      }
-      const idx = stations.findIndex((s) => s.id === currentId);
-      if (idx < 0) return;
-      const nextIdx = (idx + dir + stations.length) % stations.length;
-      selectStation(stations[nextIdx].id);
+      const playable = stations.filter(
+        (s) => s.id === currentId || healthView(health, s.id) !== "down",
+      );
+      if (!playable.length) return;
+      const idx = playable.findIndex((s) => s.id === currentId);
+      const nextIdx = idx < 0 ? 0 : (idx + dir + playable.length) % playable.length;
+      selectStation(playable[nextIdx].id);
     },
-    [selectStation, station?.id, stations],
+    [health, selectStation, station?.id, stations],
   );
 
   const stationId = station?.id ?? null;
   const streamUrl = station?.url ?? "";
+  const isHls = station?.hls ?? false;
 
   useEffect(() => {
     if (!stationId) {
@@ -82,7 +93,6 @@ export function Player() {
       return;
     }
     const name = station?.name?.trim() ? station.name : "Station";
-    const meta = pacedNowPlaying.metadata;
     const line = getNowPlayingPrimaryMapLine(meta, name);
     if (meta?.workTitle?.trim()) {
       setMapLiveLabel({
@@ -92,14 +102,9 @@ export function Player() {
         titleLine: meta.workTitle.trim(),
       });
     } else {
-      setMapLiveLabel({
-        stationId,
-        line,
-        composerLine: null,
-        titleLine: null,
-      });
+      setMapLiveLabel({ stationId, line, composerLine: null, titleLine: null });
     }
-  }, [stationId, station?.name, pacedNowPlaying.metadata, setMapLiveLabel]);
+  }, [stationId, station?.name, meta, setMapLiveLabel]);
 
   // Mount audio element once
   useEffect(() => {
@@ -118,7 +123,6 @@ export function Player() {
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
-    let pauseDebounceId: number | undefined;
 
     if (!stationId || !streamUrl) {
       a.pause();
@@ -126,20 +130,41 @@ export function Player() {
       setStatus("idle");
       return;
     }
+
+    let cancelled = false;
+    /** After the first `playing`, a short `waiting` no longer changes the status: streams stutter. */
+    let established = false;
+    let hls: Hls | null = null;
+    let pauseDebounceId: number | undefined;
+    let stallId: number | undefined;
+
+    const fail = () => {
+      window.clearTimeout(stallId);
+      setStatus("error");
+      setHealth(stationId, "down");
+    };
+    const armStall = () => {
+      window.clearTimeout(stallId);
+      stallId = window.setTimeout(() => {
+        if (!a.paused) fail();
+        else if (!established) setStatus("paused");
+      }, STALL_MS);
+    };
+
     setStatus("loading");
-    playbackEstablishedRef.current = false;
     a.pause();
     if (isMixedContentBlocked(streamUrl)) {
       a.removeAttribute("src");
-      setStatus("error");
+      fail();
       return;
     }
-    a.src = streamUrl;
-    a.load();
+
     const onPlaying = () => {
       window.clearTimeout(pauseDebounceId);
-      playbackEstablishedRef.current = true;
+      window.clearTimeout(stallId);
+      established = true;
       setStatus("playing");
+      setHealth(stationId, "ok");
     };
     const onPause = () => {
       if (a.ended || a.readyState < 2) return;
@@ -149,27 +174,70 @@ export function Player() {
       }, 160);
     };
     const onWaiting = () => {
-      if (!playbackEstablishedRef.current) setStatus("loading");
+      if (established) armStall();
     };
-    const onError = () => setStatus("error");
     a.addEventListener("playing", onPlaying);
     a.addEventListener("pause", onPause);
     a.addEventListener("waiting", onWaiting);
-    a.addEventListener("error", onError);
-    a.play()
-      .then(() => {
-        pushRecent(stationId);
-        void reportClick(stationId);
-      })
-      .catch(() => setStatus("error"));
+    a.addEventListener("error", fail);
+    a.addEventListener("ended", fail);
+
+    const start = () => {
+      a.play().then(
+        () => {
+          if (cancelled) return;
+          pushRecent(stationId);
+          void reportClick(stationId);
+        },
+        (error: unknown) => {
+          if (cancelled || isPlayInterrupted(error)) return;
+          if (isPlayRefused(error)) {
+            // The browser wants a tap first: wait for the play button.
+            window.clearTimeout(stallId);
+            setStatus("paused");
+          } else {
+            fail();
+          }
+        },
+      );
+    };
+
+    armStall();
+    if (isHls && !playsHlsNatively(a)) {
+      import("hls.js").then(
+        ({ default: HlsPlayer }) => {
+          if (cancelled) return;
+          if (!HlsPlayer.isSupported()) return fail();
+          hls = new HlsPlayer();
+          hls.on(HlsPlayer.Events.ERROR, (_event, data) => {
+            if (data.fatal) fail();
+          });
+          hls.loadSource(streamUrl);
+          hls.attachMedia(a);
+          start();
+        },
+        () => {
+          if (!cancelled) fail();
+        },
+      );
+    } else {
+      a.src = streamUrl;
+      a.load();
+      start();
+    }
+
     return () => {
+      cancelled = true;
       window.clearTimeout(pauseDebounceId);
+      window.clearTimeout(stallId);
       a.removeEventListener("playing", onPlaying);
       a.removeEventListener("pause", onPause);
       a.removeEventListener("waiting", onWaiting);
-      a.removeEventListener("error", onError);
+      a.removeEventListener("error", fail);
+      a.removeEventListener("ended", fail);
+      hls?.destroy();
     };
-  }, [stationId, streamUrl, pushRecent, setStatus]);
+  }, [stationId, streamUrl, isHls, attempt, pushRecent, setHealth, setStatus]);
 
   // Volume sync
   useEffect(() => {
@@ -177,15 +245,60 @@ export function Player() {
     if (a) a.volume = volume;
   }, [volume]);
 
+  // Static between stations (lib/tuner.ts). The AudioContext opens on the first tap or key.
+  useEffect(() => {
+    if (tuningSound) preloadTuner();
+  }, [tuningSound]);
+  useEffect(() => {
+    window.addEventListener("pointerdown", unlockTuner, true);
+    window.addEventListener("keydown", unlockTuner, true);
+    return () => {
+      window.removeEventListener("pointerdown", unlockTuner, true);
+      window.removeEventListener("keydown", unlockTuner, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (status === "loading" && tuningSound) startStatic(volume);
+    else stopStatic();
+  }, [status, tuningSound, volume]);
+
+  // Lock screen and headset buttons
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = station
+      ? new MediaMetadata({
+          title: meta?.workTitle || station.name,
+          artist: meta?.composer || country,
+          album: station.name,
+        })
+      : null;
+    navigator.mediaSession.playbackState =
+      status === "playing" ? "playing" : status === "paused" ? "paused" : "none";
+  }, [station, meta, country, status]);
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const handlers: Array<[MediaSessionAction, () => void]> = [
+      ["play", togglePlay],
+      ["pause", togglePlay],
+      ["previoustrack", () => nextStation(-1)],
+      ["nexttrack", () => nextStation(1)],
+    ];
+    for (const [action, handler] of handlers) {
+      navigator.mediaSession.setActionHandler(action, handler);
+    }
+    return () => {
+      for (const [action] of handlers) navigator.mediaSession.setActionHandler(action, null);
+    };
+  }, [togglePlay, nextStation]);
+
   // Keyboard shortcuts
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (
-        e.target instanceof HTMLElement &&
-        (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")
-      )
-        return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (e.code === "Space") {
+        if (target?.closest("button, a")) return; // Space presses the control that has focus
         e.preventDefault();
         togglePlay();
       } else if (e.code === "ArrowRight") {
@@ -194,182 +307,172 @@ export function Player() {
         nextStation(-1);
       } else if (e.code === "ArrowUp") {
         e.preventDefault();
-        setVolume(Math.min(1, volume + 0.05));
+        setVolume(volume + 0.05);
       } else if (e.code === "ArrowDown") {
         e.preventDefault();
-        setVolume(Math.max(0, volume - 0.05));
-      } else if (e.key === "m" || e.key === "M") {
-        if (station) toggleFocusMode();
+        setVolume(volume - 0.05);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [
-    nextStation,
-    setVolume,
-    station,
-    toggleFocusMode,
-    togglePlay,
-    volume,
-  ]);
+  }, [nextStation, setVolume, togglePlay, volume]);
 
-  if (!station) {
-    return (
-      <div className="pointer-events-auto player-dock px-5 py-4 flex items-center gap-4 w-[min(680px,92vw)] shadow-soft">
-        <div className="flex-1">
-          <div className="text-xs tracking-[0.28em] uppercase text-white/45">
-            {presentation.stateLabel}
-          </div>
-          <div className="text-base font-semibold tracking-tight text-white/80">
-            {presentation.title}
-          </div>
-          <div className="editorial-detail mt-0.5 truncate">
-            {presentation.subtitle}
-          </div>
-        </div>
-        <kbd className="hidden md:inline text-[10px] text-white/40 px-2 py-1 rounded border border-white/10">
-          Space / ← →
-        </kbd>
-      </div>
-    );
-  }
-
-  const legacyBlocked = isMixedContentBlocked(station.url);
+  const waiting = status === "loading" || status === "error";
+  const title = meta ? meta.composer || station?.name : presentation.title;
+  const subtitle = meta?.workTitle || (waiting ? presentation.detail : presentation.subtitle);
+  const info = (
+    <>
+      <span className="dock-state">
+        <span
+          className="mark"
+          data-health={station ? healthView(health, station.id) : "unknown"}
+          aria-hidden="true"
+        />
+        <span className="truncate">
+          {meta && station ? `${presentation.stateLabel} · ${station.name}` : presentation.stateLabel}
+        </span>
+        {station &&
+          (open ? (
+            <CaretDown size={14} weight="bold" aria-hidden="true" />
+          ) : (
+            <CaretUp size={14} weight="bold" aria-hidden="true" />
+          ))}
+      </span>
+      <strong className="truncate">{title}</strong>
+      <span className="truncate">{subtitle}</span>
+    </>
+  );
 
   return (
-    <div
-      className={
-        "pointer-events-auto isolate player-dock px-4 sm:px-5 py-3.5 flex items-center gap-4 w-[min(820px,94vw)] shadow-soft transition-colors duration-700"
-      }
-    >
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <StatusDot status={status} />
-          <span className="text-xs text-white/45">
-            {presentation.stateLabel}
-          </span>
-        </div>
-        {pacedNowPlaying.metadata ? (
-          <NowPlaying
-            key={nowPlayingKey}
-            metadata={pacedNowPlaying.metadata}
-            phase={pacedNowPlaying.phase}
-            stationName={station.name}
-          />
+    <section className="dock" aria-label="Player">
+      <p className="visually-hidden" role="status">
+        {station ? `${presentation.stateLabel}: ${station.name}` : ""}
+      </p>
+      <div className="dock-main">
+        {station ? (
+          <button
+            type="button"
+            className="dock-info"
+            aria-expanded={open}
+            aria-controls={open ? "dock-more" : undefined}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {info}
+          </button>
         ) : (
-          <>
-            <div className="editorial-station-title truncate">
-              {presentation.title}
-            </div>
-            <div className="editorial-detail truncate">
-              {presentation.subtitle}
-            </div>
-            <div className="editorial-listening-note truncate">
-              {legacyBlocked ? "Legacy HTTP stream may be blocked" : presentation.detail}
-            </div>
-          </>
+          <div className="dock-info">{info}</div>
         )}
-      </div>
-
-      <div className="flex items-center gap-1">
-        <IconButton title="Previous (←)" onClick={() => nextStation(-1)}>
-          <SkipBack />
-        </IconButton>
-        <IconButton
-          title="Play / Pause (Space)"
-          onClick={togglePlay}
-          primary
-        >
-          {status === "playing" ? <Pause /> : <Play />}
-        </IconButton>
-        <IconButton title="Next (→)" onClick={() => nextStation(1)}>
-          <SkipForward />
-        </IconButton>
-
-        <div className="hidden sm:flex items-center gap-2 ml-2 pl-3 border-l border-white/10">
-          <VolumeIcon level={volume} />
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={volume}
-            onChange={(e) => setVolume(parseFloat(e.target.value))}
-            className="w-20 accent-gold-500"
-            aria-label="Volume"
-          />
+        <div className="dock-controls">
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label="Previous station"
+            disabled={stations.length === 0}
+            onClick={() => nextStation(-1)}
+          >
+            <SkipBack size={20} weight="fill" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn-icon outlined play"
+            aria-label={status === "playing" ? "Pause" : status === "error" ? "Try again" : "Play"}
+            aria-busy={status === "loading"}
+            disabled={!station}
+            onClick={togglePlay}
+          >
+            {status === "playing" ? (
+              <Pause size={24} weight="fill" aria-hidden="true" />
+            ) : (
+              <Play size={24} weight="fill" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label="Next station"
+            disabled={stations.length === 0}
+            onClick={() => nextStation(1)}
+          >
+            <SkipForward size={20} weight="fill" aria-hidden="true" />
+          </button>
         </div>
-
-        <IconButton
-          title={focusMode ? "Leave focus mode (M)" : "Focus mode (M)"}
-          onClick={toggleFocusMode}
-          pressed={focusMode}
-        >
-          <FocusIcon />
-        </IconButton>
       </div>
-    </div>
+
+      {open && station && (
+        <div className="dock-more" id="dock-more">
+          <h2 className="now">{meta?.workTitle || station.name}</h2>
+          {status === "error" && <p>{presentation.detail}</p>}
+          {(station.editorialDescription || station.regionDescription) && (
+            <p>{station.editorialDescription || station.regionDescription}</p>
+          )}
+          <dl className="facts">
+            {stationFacts(station, meta, country).map(([label, value]) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          <div className="field-group">
+            <label htmlFor="volume">Volume</label>
+            <input
+              id="volume"
+              className="range"
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={volume}
+              onChange={(e) => setVolume(parseFloat(e.target.value))}
+            />
+          </div>
+          {/^https?:/.test(station.homepage) && (
+            <div className="actions">
+              <a className="btn" href={station.homepage} target="_blank" rel="noreferrer">
+                Station website
+                <ArrowSquareOut size={16} aria-hidden="true" />
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
-function StatusDot({ status }: { status: string }) {
-  const cls =
-    status === "playing"
-      ? "bg-emerald-400 animate-pulse-soft"
-      : status === "loading"
-        ? "bg-amber-400 animate-pulse-soft"
-        : status === "error"
-          ? "bg-red-500"
-          : "bg-white/30";
-  return <span className={`inline-block w-2 h-2 rounded-full ${cls}`} />;
-}
-
-function NowPlaying({
-  metadata,
-  phase,
-  stationName,
-}: {
-  metadata: NowPlayingMetadata;
-  phase: MetadataPacingPhase;
-  stationName: string;
-}) {
+/** Label and value pairs for the open dock; a pair with no value is left out. */
+function stationFacts(
+  station: Station,
+  meta: NowPlayingMetadata | null,
+  country: string,
+): Array<[string, string]> {
   const performer = [
-    metadata.orchestra,
-    metadata.soloist,
-    metadata.conductor ? `cond. ${metadata.conductor}` : undefined,
+    meta?.orchestra,
+    meta?.soloist,
+    meta?.conductor ? `cond. ${meta.conductor}` : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
-
-  return (
-    <div className={`metadata-dissolve metadata-${phase} min-h-[4.25rem] py-1`}>
-      <div className="metadata-line editorial-composer truncate">
-        {metadata.composer || stationName}
-      </div>
-      {metadata.workTitle && (
-        <div className="metadata-line editorial-work truncate">
-          {metadata.workTitle}
-        </div>
-      )}
-      {metadata.movement && (
-        <div className="metadata-line editorial-movement truncate">
-          {metadata.movement}
-        </div>
-      )}
-      <div className="metadata-line editorial-detail truncate">
-        {performer || metadata.performer || stationName}
-      </div>
-      <div className="metadata-line editorial-footer truncate">
-        {stationName}
-      </div>
-    </div>
-  );
+  const stream = [
+    station.codec,
+    station.bitrate ? `${station.bitrate} kbps` : "",
+    station.hls ? "HLS" : "",
+    station.isSecureStream ? "" : "plain HTTP",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const facts: Array<[string, string | undefined]> = [
+    ["Composer", meta?.workTitle ? meta.composer : undefined],
+    ["Movement", meta?.movement],
+    ["Performer", performer || meta?.performer],
+    ["Station", meta?.workTitle ? station.name : undefined],
+    ["Place", [station.city, country].filter(Boolean).join(", ")],
+    ["Stream", stream],
+  ];
+  return facts.filter((fact): fact is [string, string] => Boolean(fact[1]));
 }
 
-function usePacedMetadata(incoming: NowPlayingMetadata | null): {
-  metadata: NowPlayingMetadata | null;
-  phase: MetadataPacingPhase;
-} {
+function usePacedMetadata(incoming: NowPlayingMetadata | null): NowPlayingMetadata | null {
   const incomingKey = useMemo(() => getMetadataDisplayKey(incoming), [incoming]);
   const [pacing, setPacing] = useState<MetadataPacingState>(() =>
     createMetadataPacingState(incoming),
@@ -398,116 +501,17 @@ function usePacedMetadata(incoming: NowPlayingMetadata | null): {
     return () => window.clearTimeout(timeoutId);
   }, [pacing.changedAt, pacing.pending, pacing.phase]);
 
-  return { metadata: pacing.visible, phase: pacing.phase };
+  return pacing.visible;
 }
 
-function IconButton({
-  children,
-  onClick,
-  title,
-  primary = false,
-  pressed,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  title: string;
-  primary?: boolean;
-  pressed?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      aria-pressed={pressed}
-      className={
-        primary
-          ? "w-11 h-11 grid place-items-center rounded-full bg-gold-500/95 hover:bg-gold-400 text-ink-950 transition shadow-lg shadow-gold-500/15"
-          : "w-10 h-10 grid place-items-center rounded-full text-white/55 hover:text-white hover:bg-white/[0.045] transition"
-      }
-    >
-      {children}
-    </button>
-  );
+/** `play()` was cut short by a pause or a new stream: not a failure. */
+function isPlayInterrupted(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
-function Play() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M8 5v14l11-7z" />
-    </svg>
-  );
-}
-function Pause() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M6 5h4v14H6zM14 5h4v14h-4z" />
-    </svg>
-  );
-}
-function SkipBack() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M6 6h2v12H6zM20 6 9 12l11 6z" />
-    </svg>
-  );
-}
-function SkipForward() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M16 6h2v12h-2zM4 6l11 6L4 18z" />
-    </svg>
-  );
-}
-function VolumeIcon({ level }: { level: number }) {
-  const muted = level < 0.01;
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      className="text-white/60"
-    >
-      <path d="M3 10v4h4l5 5V5L7 10H3z" />
-      {!muted && level > 0.3 && (
-        <path
-          d="M16 8a5 5 0 0 1 0 8"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      )}
-      {!muted && level > 0.65 && (
-        <path
-          d="M19 5a9 9 0 0 1 0 14"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      )}
-      {muted && (
-        <path
-          d="M16 9l5 6M21 9l-5 6"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      )}
-    </svg>
-  );
-}
-
-function FocusIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="2.5" />
-    </svg>
-  );
+/** The browser refuses sound before a tap. */
+function isPlayRefused(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "NotAllowedError";
 }
 
 function isMixedContentBlocked(url: string): boolean {

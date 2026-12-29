@@ -1,6 +1,12 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Station } from "../lib/types";
+import {
+  freshEntries,
+  type Health,
+  type HealthEntry,
+  type HealthView,
+} from "../lib/streamHealth";
 
 export type PlaybackStatus =
   | "idle"
@@ -13,7 +19,10 @@ interface PersistedState {
   recent: string[];
   volume: number;
   showLegacyStreams: boolean;
-  focusMode: boolean;
+  /** Filtered noise between stations (lib/tuner.ts). */
+  tuningSound: boolean;
+  /** Whether each stream answered in this browser, by station id (lib/streamHealth.ts). */
+  health: Record<string, HealthEntry>;
 }
 
 /** Live label for the selected station’s map marker (now-playing); not persisted. */
@@ -30,30 +39,27 @@ interface State extends PersistedState {
   stations: Station[];
   loading: boolean;
   loadError: string | null;
-  searchQuery: string;
   currentStationId: string | null;
   playbackStatus: PlaybackStatus;
-  showLibrary: boolean;
-  showInfo: boolean;
-  showLegacyStreams: boolean;
-  focusMode: boolean;
   mapLiveLabel: MapLiveLabelState;
+  /** Progress of the background stream check, or null when none runs. */
+  checking: { done: number; total: number } | null;
+  /** Goes up by one each time the user asks to check every station again. */
+  checkRun: number;
 
   setStations: (stations: Station[]) => void;
   setLoadError: (msg: string | null) => void;
   setLoading: (v: boolean) => void;
-  setSearchQuery: (q: string) => void;
   selectStation: (id: string | null) => void;
   setPlaybackStatus: (s: PlaybackStatus) => void;
   setMapLiveLabel: (v: MapLiveLabelState) => void;
   setVolume: (v: number) => void;
   setShowLegacyStreams: (v: boolean) => void;
-  setFocusMode: (v: boolean) => void;
-  toggleFocusMode: () => void;
+  setTuningSound: (v: boolean) => void;
+  setHealth: (id: string, health: Health) => void;
+  setChecking: (v: { done: number; total: number } | null) => void;
+  recheckAll: () => void;
   pushRecent: (id: string) => void;
-  toggleLibrary: () => void;
-  setShowLibrary: (v: boolean) => void;
-  toggleInfo: () => void;
 }
 
 export const useStore = create<State>()(
@@ -62,36 +68,35 @@ export const useStore = create<State>()(
       stations: [],
       loading: true,
       loadError: null,
-      searchQuery: "",
       currentStationId: null,
       playbackStatus: "idle",
-      showLibrary: false,
-      showInfo: false,
+      checking: null,
+      checkRun: 0,
 
       recent: [],
       volume: 0.8,
       showLegacyStreams: false,
-      focusMode: false,
+      tuningSound: true,
+      health: {},
       mapLiveLabel: { stationId: null, line: "" },
 
       setStations: (stations) => set({ stations }),
       setLoadError: (msg) => set({ loadError: msg }),
       setLoading: (v) => set({ loading: v }),
-      setSearchQuery: (q) => set({ searchQuery: q }),
       selectStation: (id) => set({ currentStationId: id }),
       setPlaybackStatus: (s) => set({ playbackStatus: s }),
       setMapLiveLabel: (v) => set({ mapLiveLabel: v }),
       setVolume: (v) => set({ volume: Math.max(0, Math.min(1, v)) }),
       setShowLegacyStreams: (v) => set({ showLegacyStreams: v }),
-      setFocusMode: (v) => set({ focusMode: v }),
-      toggleFocusMode: () => set({ focusMode: !get().focusMode }),
+      setTuningSound: (v) => set({ tuningSound: v }),
+      setHealth: (id, health) =>
+        set({ health: { ...get().health, [id]: { s: health, t: Date.now() } } }),
+      setChecking: (v) => set({ checking: v }),
+      recheckAll: () => set({ health: {}, checkRun: get().checkRun + 1 }),
       pushRecent: (id) => {
         const cur = get().recent.filter((x) => x !== id);
         set({ recent: [id, ...cur].slice(0, 30) });
       },
-      toggleLibrary: () => set({ showLibrary: !get().showLibrary }),
-      setShowLibrary: (v) => set({ showLibrary: v }),
-      toggleInfo: () => set({ showInfo: !get().showInfo }),
     }),
     {
       name: "radio-klassik-v1",
@@ -99,8 +104,18 @@ export const useStore = create<State>()(
         recent: s.recent,
         volume: s.volume,
         showLegacyStreams: s.showLegacyStreams,
-        focusMode: s.focusMode,
+        tuningSound: s.tuningSound,
+        health: s.health,
       }),
+      // Answers older than their time to live are dropped once, when the app starts.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<PersistedState>;
+        return {
+          ...current,
+          ...saved,
+          health: freshEntries(saved.health ?? {}, Date.now()),
+        };
+      },
     },
   ),
 );
@@ -111,4 +126,11 @@ export function useCurrentStation(): Station | null {
       ? s.stations.find((st) => st.id === s.currentStationId) ?? null
       : null,
   );
+}
+
+export function healthView(
+  health: Record<string, HealthEntry>,
+  stationId: string,
+): HealthView {
+  return health[stationId]?.s ?? "unknown";
 }

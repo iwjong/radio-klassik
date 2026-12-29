@@ -297,6 +297,7 @@ function stationFixture(): Station {
     lat: 51.5,
     lng: -0.12,
     isSecureStream: true,
+    hls: false,
     curationScore: 10,
     metadataUrl: "https://metadata.example.com/current",
     metadataFormat: "json",

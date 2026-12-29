@@ -16,6 +16,8 @@ export interface Station {
   lat: number;
   lng: number;
   isSecureStream: boolean;
+  /** An HLS playlist (.m3u8): needs hls.js where the browser cannot play it. */
+  hls: boolean;
   curationScore: number;
   verified?: boolean;
   curatedStationId?: string;

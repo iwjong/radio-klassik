@@ -6,8 +6,8 @@ describe("listening presentation", () => {
   it("keeps the empty state intentional and calm", () => {
     expect(getListeningPresentation(null, "idle")).toMatchObject({
       stateLabel: "Nothing playing",
-      title: "Choose a station and let the room settle",
-      subtitle: "A quiet world map of curated classical stations is ready.",
+      title: "Choose a station",
+      subtitle: "Tap a square on the map.",
     });
   });
 
@@ -15,7 +15,7 @@ describe("listening presentation", () => {
     expect(
       getListeningPresentation(stationFixture(), "playing", "France"),
     ).toMatchObject({
-      stateLabel: "Live",
+      stateLabel: "On air",
       title: "France Musique",
       subtitle: "Late-night Paris orchestral programming · Verified",
       detail: "Elegant, reflective, and editorial.",
@@ -23,9 +23,11 @@ describe("listening presentation", () => {
   });
 
   it("names paused and blocked streams without sounding broken", () => {
-    expect(getListeningPresentation(stationFixture(), "paused").detail).toBe(
-      "Playback is held in a quiet listening state",
-    );
+    expect(getListeningPresentation(stationFixture(), "error")).toMatchObject({
+      stateLabel: "Off air",
+      detail:
+        "The stream did not answer. Try another station; this one is checked again in six hours.",
+    });
 
     expect(
       getListeningPresentation(
@@ -34,7 +36,7 @@ describe("listening presentation", () => {
       ),
     ).toMatchObject({
       stateLabel: "Legacy stream blocked",
-      detail: "This HTTP stream may be blocked on secure deployments.",
+      detail: "This station streams over plain HTTP, which a secure page may not play.",
     });
   });
 });
@@ -58,6 +60,7 @@ function stationFixture(): Station {
     lat: 48.85,
     lng: 2.35,
     isSecureStream: true,
+    hls: false,
     curationScore: 12,
     verified: true,
     editorialDescription: "Late-night Paris orchestral programming",

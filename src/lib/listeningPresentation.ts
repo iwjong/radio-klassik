@@ -16,9 +16,9 @@ export function getListeningPresentation(
   if (!station) {
     return {
       stateLabel: "Nothing playing",
-      title: "Choose a station and let the room settle",
-      subtitle: "A quiet world map of curated classical stations is ready.",
-      detail: "Search or open the library when the listening room calls.",
+      title: "Choose a station",
+      subtitle: "Tap a square on the map.",
+      detail: "",
     };
   }
 
@@ -38,21 +38,20 @@ export function getListeningPresentation(
 
 function playbackStateLabel(status: PlaybackStatus, station: Station): string {
   if (status === "loading") return "Tuning in";
-  if (status === "playing") return "Live";
+  if (status === "playing") return "On air";
   if (status === "paused") return "Paused";
   if (status === "error") {
-    return station.isSecureStream ? "Stream unavailable" : "Legacy stream blocked";
+    return station.isSecureStream ? "Off air" : "Legacy stream blocked";
   }
   return "Ready";
 }
 
 function stationDetail(station: Station, status: PlaybackStatus): string {
-  if (status === "loading") return "Opening a secure classical stream";
-  if (status === "paused") return "Playback is held in a quiet listening state";
+  if (status === "loading") return "Opening the stream";
   if (status === "error") {
     return station.isSecureStream
-      ? "The station did not answer cleanly; try another nearby stream."
-      : "This HTTP stream may be blocked on secure deployments.";
+      ? "The stream did not answer. Try another station; this one is checked again in six hours."
+      : "This station streams over plain HTTP, which a secure page may not play.";
   }
 
   return (

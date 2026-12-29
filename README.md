@@ -1,19 +1,20 @@
 # Radio Klassik
 
-Classical radio on a **map-first** UI (inspired by [Radio Garden](https://radio.garden/)): pick a station from **Google Maps**, stream via [Radio Browser](https://www.radio-browser.info/). Built with **Vite**, **React 19**, **TypeScript**, and **Tailwind CSS**.
+Classical radio on a map: pick a station from **Google Maps**, stream via [Radio Browser](https://www.radio-browser.info/). Built with **Vite**, **React 19** and **TypeScript**. The interface is one phone-wide column, also on a desktop screen.
 
 **Live:** [https://iwjong.github.io/radio-klassik](https://iwjong.github.io/radio-klassik)
 
 ## Features
 
-- **Map** — Hybrid satellite + labels, custom dock-style markers, selected marker can show now-playing lines when stream metadata exists. Map keyboard shortcuts are off so **arrow keys** change stations.
-- **Player** — Play/pause, prev/next, volume, focus mode; compact typography for station titles and ICY metadata.
-- **Panels** — Search, Library, and About open as **centered modals** (no backdrop blur on overlays).
-- **Library** — Recently played, top voted, by country (favorites were removed; recents persist in `localStorage` under Zustand key `radio-klassik-v1`).
-- **Search** — Name, country, code, tags; **`/`** or **`S`**.
-- **Top bar** — Random **music quotes** (pool of 100); quote refreshes when you **change station**. Quote text uses **EB Garamond**; UI body uses **Manrope**; monospace uses **JetBrains Mono**.
-- **Quote pool page** — `quote-generator.html` (shuffle, copy quote, copy as TS array); linked from About.
-- **Legacy HTTP streams** — Optional in-app toggle (may be blocked on strict HTTPS sites).
+- **Map**: a flat line map (black sea, land one step off black, dark red borders and names, full red only for the stations) drawn with a Google Maps JSON style. Each station is a square. The selected one shows its name, and the composer and work when the stream sends them.
+- **Station check**: the browser opens every stream once and remembers the answer (`src/lib/streamHealth.ts`). A solid square is on air, an empty square is not checked yet, a small faint square is off air. Off-air stations lose their bold, are sorted last, and skipped by previous and next. An answer is kept for a day when the stream played and for six hours when it did not.
+- **Player**: a dock above the tab bar with play or pause, previous and next. Tap the station name for details, volume and the station website. HLS streams play through [hls.js](https://github.com/video-dev/hls.js) where the browser cannot play them. A stream that stays silent for 15 seconds is marked off air. Lock screen and headset buttons work through the Media Session API.
+- **Tuning sound**: quiet filtered noise from [Tone.js](https://tonejs.github.io/) while a stream opens (`src/lib/tuner.ts`). It can be switched off in About.
+- **Stations**: search by name, country, code or tag; recently played; all stations by country. Recents and check results persist in `localStorage` under the Zustand key `radio-klassik-v1`.
+- **About**: credits and licences, settings (tuning sound, plain HTTP streams), a button to check all stations again, keyboard shortcuts, and a music quote.
+- **Quote pool page**: `quote-generator.html` (shuffle, copy quote, copy as TS array); linked from About.
+- **Design rules**: one stylesheet, `src/index.css`. Two colours (red on black), 1 px lines, square corners, one typeface (Schibsted Grotesk, SIL OFL 1.1), no shadows or gradients. Icons are [Phosphor](https://phosphoricons.com/).
+- **Logo**: a radio whose speaker is a globe, hatched in black on red (`src/assets/logo.svg`, shown in About). The home screen icons in `public/icons/` are renders of it. `public/favicon.svg` is the same radio in bold strokes, so it reads at 16 px.
 
 ## Quick start
 
@@ -28,7 +29,7 @@ Create **`.env.local`** in the repo root:
 VITE_GOOGLE_MAPS_API_KEY=your-key-here
 ```
 
-Without a key, the map falls back to a placeholder; the player and library still work.
+Without a key, the map shows a short notice; the player and the Stations list still work.
 
 ## Scripts
 
@@ -52,7 +53,7 @@ Full Pages deploy, referrer patterns, and key setup: **[docs/DEPLOYMENT.md](docs
 
 ## Keyboard
 
-`Space` play/pause · `←` `→` station · `↑` `↓` volume · `M` focus · `/` or `S` search · `L` library · `Escape` close panels.
+`Space` play/pause · `←` `→` station · `↑` `↓` volume · `/` or `S` search · `L` stations · `Escape` back to the map.
 
 ## License
 

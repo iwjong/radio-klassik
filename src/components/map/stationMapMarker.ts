@@ -1,34 +1,36 @@
+import type { HealthView } from "../../lib/streamHealth";
 import type { GoogleLatLngLiteral, GoogleMapInstance, GoogleMapsApi } from "./googleMapsTypes";
+
+export interface StationMarkerVisual {
+  /** First line of the label: the station, or the composer when the stream says what plays. */
+  displayText: string;
+  /** Second line: the work that plays. */
+  secondLine?: string | null;
+  /** The selected station: a larger square and a label that stays open. */
+  active: boolean;
+  /** The selected station is playing: its label swaps red and black. */
+  playing: boolean;
+  health: HealthView;
+  zIndex: number;
+}
 
 export interface StationMapMarkerHandle {
   setPosition: (latLng: GoogleLatLngLiteral) => void;
-  setVisual: (opts: {
-    displayText: string;
-    secondLine?: string | null;
-    /** When true, label wraps to multiple lines (active marker); inactive stays one-line ellipsis. */
-    wrapText: boolean;
-    active: boolean;
-    zIndex: number;
-    stationName: string;
-  }) => void;
+  setVisual: (visual: StationMarkerVisual) => void;
   destroy: () => void;
 }
 
 /**
- * Custom HTML marker (card + tail) on `overlayMouseTarget`, anchored so the tip sits on lat/lng.
+ * A station on the map: a square centred on its place, on `overlayMouseTarget`.
+ *
+ * The marks are for the pointer only. The map is hidden from assistive technology and keyboard
+ * users reach every station through the Stations list, so a mark takes no tab stop.
  */
 export function createStationMapMarker(
   _google: GoogleMapsApi,
   map: GoogleMapInstance,
   latLng: GoogleLatLngLiteral,
-  initial: {
-    displayText: string;
-    secondLine?: string | null;
-    wrapText: boolean;
-    active: boolean;
-    zIndex: number;
-    stationName: string;
-  },
+  initial: StationMarkerVisual,
   handlers: {
     onClick: () => void;
     onMouseEnter: () => void;
@@ -40,70 +42,42 @@ export function createStationMapMarker(
 
   let position = latLng;
   let root: HTMLDivElement | null = null;
-  let stackEl: HTMLDivElement | null = null;
   let line1El: HTMLSpanElement | null = null;
   let line2El: HTMLSpanElement | null = null;
   let visual = initial;
 
-  const onClick = handlers.onClick;
-  const onMouseEnter = handlers.onMouseEnter;
-  const onMouseLeave = handlers.onMouseLeave;
+  const { onClick, onMouseEnter, onMouseLeave } = handlers;
 
   function syncDom() {
-    if (!root || !stackEl || !line1El || !line2El) return;
-    const { active, zIndex, displayText, secondLine, stationName, wrapText } = visual;
+    if (!root || !line1El || !line2El) return;
+    const { active, playing, health, zIndex, displayText, secondLine } = visual;
     root.className =
-      "rk-map-marker pointer-events-auto" + (active ? " rk-map-marker--active" : "");
+      "rk-mark" + (active ? " rk-mark--active" : "") + (active && playing ? " rk-mark--playing" : "");
+    root.dataset.health = health;
     root.style.zIndex = String(zIndex);
-    stackEl.classList.toggle("rk-map-marker__text--wrap", wrapText);
-    line1El.textContent = displayText;
-    const sub = secondLine?.trim();
-    if (sub) {
-      line2El.textContent = sub;
-      line2El.classList.remove("rk-map-marker__line--hidden");
-      stackEl.classList.add("rk-map-marker__text--twoline");
-    } else {
-      line2El.textContent = "";
-      line2El.classList.add("rk-map-marker__line--hidden");
-      stackEl.classList.remove("rk-map-marker__text--twoline");
-    }
-    const aria = sub ? `${displayText}. ${sub}` : displayText;
-    root.setAttribute("aria-label", aria);
-    root.setAttribute("title", stationName === aria ? stationName : `${stationName} — ${aria}`);
+    setLine(line1El, displayText);
+    setLine(line2El, secondLine?.trim() ?? "");
+  }
+
+  /** The text, and what the ticker in index.css needs: a copy to follow it and its length to pace it. */
+  function setLine(el: HTMLSpanElement, text: string) {
+    el.textContent = text;
+    el.dataset.text = text;
+    el.style.setProperty("--chars", String(text.length));
   }
 
   function buildDom(pane: HTMLElement) {
     const el = document.createElement("div");
-    el.className = "rk-map-marker pointer-events-auto";
-    el.setAttribute("role", "button");
-    el.setAttribute("tabindex", "0");
-
-    const inner = document.createElement("div");
-    inner.className = "rk-map-marker__inner";
-
-    const card = document.createElement("div");
-    card.className = "rk-map-marker__card";
-
-    const stack = document.createElement("div");
-    stack.className = "rk-map-marker__text";
-
+    const dot = document.createElement("span");
+    dot.className = "rk-mark__dot";
+    const label = document.createElement("span");
+    label.className = "rk-mark__label";
     const line1 = document.createElement("span");
-    line1.className = "rk-map-marker__line rk-map-marker__line--composer";
-
+    line1.className = "rk-mark__line";
     const line2 = document.createElement("span");
-    line2.className = "rk-map-marker__line rk-map-marker__line--title rk-map-marker__line--hidden";
-
-    stack.appendChild(line1);
-    stack.appendChild(line2);
-
-    const tail = document.createElement("div");
-    tail.className = "rk-map-marker__tail";
-    tail.setAttribute("aria-hidden", "true");
-
-    card.appendChild(stack);
-    inner.appendChild(card);
-    inner.appendChild(tail);
-    el.appendChild(inner);
+    line2.className = "rk-mark__line";
+    label.append(line1, line2);
+    el.append(dot, label);
 
     el.addEventListener("click", onClick);
     el.addEventListener("mouseenter", onMouseEnter);
@@ -111,17 +85,14 @@ export function createStationMapMarker(
 
     pane.appendChild(el);
     root = el;
-    stackEl = stack;
     line1El = line1;
     line2El = line2;
     syncDom();
   }
 
   overlay.onAdd = function (this: GoogleOverlayMutable) {
-    const panes = this.getPanes?.();
-    const pane = panes?.overlayMouseTarget;
-    if (!pane) return;
-    buildDom(pane);
+    const pane = this.getPanes?.()?.overlayMouseTarget;
+    if (pane) buildDom(pane);
   };
 
   overlay.draw = function (this: GoogleOverlayMutable) {
@@ -134,16 +105,14 @@ export function createStationMapMarker(
   };
 
   overlay.onRemove = function () {
-    if (root) {
-      root.removeEventListener("click", onClick);
-      root.removeEventListener("mouseenter", onMouseEnter);
-      root.removeEventListener("mouseleave", onMouseLeave);
-      root.remove();
-      root = null;
-      stackEl = null;
-      line1El = null;
-      line2El = null;
-    }
+    if (!root) return;
+    root.removeEventListener("click", onClick);
+    root.removeEventListener("mouseenter", onMouseEnter);
+    root.removeEventListener("mouseleave", onMouseLeave);
+    root.remove();
+    root = null;
+    line1El = null;
+    line2El = null;
   };
 
   overlay.setMap(map);
@@ -153,10 +122,9 @@ export function createStationMapMarker(
       position = latLngNext;
       overlay.draw.call(overlay);
     },
-    setVisual(opts) {
-      visual = opts;
+    setVisual(next) {
+      visual = next;
       syncDom();
-      overlay.draw.call(overlay);
     },
     destroy() {
       overlay.setMap(null);

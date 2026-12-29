@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { HealthEntry, HealthView } from "../../lib/streamHealth";
 import type { Station } from "../../lib/types";
-import { useStore } from "../../store/useStore";
+import { healthView, useStore } from "../../store/useStore";
 import type {
   GoogleLatLngLiteral,
   GoogleMapInstance,
@@ -8,8 +9,9 @@ import type {
   GoogleMapsApi,
 } from "./googleMapsTypes";
 import {
+  LINE_MAP_STYLE,
+  MAP_BACKGROUND,
   getGoogleMapsScriptUrl,
-  getMapAtmosphereClass,
   googleMapsConfig,
   minZoomToAvoidHorizontalWorldRepeat,
 } from "./googleMapStyle";
@@ -22,7 +24,7 @@ interface GoogleMapBackgroundProps {
   stations: Station[];
   currentId: string | null;
   playbackStatus: string;
-  focusMode: boolean;
+  health: Record<string, HealthEntry>;
   onSelectStation: (stationId: string) => void;
 }
 
@@ -36,9 +38,13 @@ declare global {
 
 const GOOGLE_MAPS_SCRIPT_ID = "radio-klassik-google-maps-script";
 
+/** Close enough to see which city a selected station is in. */
+const SELECTED_ZOOM = 6;
+
 const Z_MARKER_ACTIVE = 2_000_000;
 const Z_MARKER_HOVER = 500_000;
-const Z_MARKER_BASE = 10;
+/** Stations that play sit on top of the ones nobody has checked, and those on top of the dead ones. */
+const Z_MARKER_BY_HEALTH: Record<HealthView, number> = { ok: 30, unknown: 20, down: 10 };
 
 type LoadState = "loading" | "ready" | "missing-key" | "error";
 
@@ -46,7 +52,7 @@ export function GoogleMapBackground({
   stations,
   currentId,
   playbackStatus,
-  focusMode,
+  health,
   onSelectStation,
 }: GoogleMapBackgroundProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -65,9 +71,6 @@ export function GoogleMapBackground({
     () => stations.filter(hasUsableCoordinates),
     [stations],
   );
-  const atmosphereClass = getMapAtmosphereClass({
-    playbackStatus,
-  });
 
   useEffect(() => {
     if (!googleMapsConfig.apiKey) return;
@@ -168,57 +171,43 @@ export function GoogleMapBackground({
         mapLiveStationId === station.id &&
         mapLiveLine.trim().length > 0 &&
         !useRichLive;
-      const useLiveLine = useRichLive || useSingleLive;
-      const wrapText = isActive;
-      const displayText = useLiveLine
-        ? useRichLive
-          ? richComposer!.trim()
-          : mapLiveLine.trim()
-        : truncateMarkerDisplay(station.name, MARKER_TEXT_MAX_DEFAULT);
-      const secondLine =
-        useRichLive && richTitle ? richTitle.trim() : null;
-      const zIndex = isActive
-        ? Z_MARKER_ACTIVE
-        : isHovered
-          ? Z_MARKER_HOVER
-          : Z_MARKER_BASE;
+      const displayText = useRichLive
+        ? richComposer!.trim()
+        : useSingleLive
+          ? mapLiveLine.trim()
+          : station.name;
+      const stationHealth = healthView(health, station.id);
+      const visual = {
+        displayText,
+        secondLine: useRichLive && richTitle ? richTitle.trim() : null,
+        active: isActive,
+        playing: playbackStatus === "playing",
+        health: stationHealth,
+        zIndex: isActive
+          ? Z_MARKER_ACTIVE
+          : isHovered
+            ? Z_MARKER_HOVER
+            : Z_MARKER_BY_HEALTH[stationHealth],
+      };
 
       if (handle) {
         handle.setPosition(position);
-        handle.setVisual({
-          displayText,
-          secondLine,
-          wrapText,
-          active: isActive,
-          zIndex,
-          stationName: station.name,
-        });
+        handle.setVisual(visual);
         continue;
       }
 
-      const next = createStationMapMarker(
-        google,
-        map,
-        position,
-        {
-          displayText,
-          secondLine,
-          wrapText,
-          active: isActive,
-          zIndex,
-          stationName: station.name,
-        },
-        {
-          onClick: () => onSelectStation(station.id),
-          onMouseEnter: () => setHoveredId(station.id),
-          onMouseLeave: () => setHoveredId(null),
-        },
-      );
+      const next = createStationMapMarker(google, map, position, visual, {
+        onClick: () => onSelectStation(station.id),
+        onMouseEnter: () => setHoveredId(station.id),
+        onMouseLeave: () => setHoveredId(null),
+      });
       markersRef.current.set(station.id, next);
     }
   }, [
     currentId,
+    health,
     hoveredId,
+    playbackStatus,
     mapLiveComposer,
     mapLiveLine,
     mapLiveStationId,
@@ -237,22 +226,17 @@ export function GoogleMapBackground({
     if (!currentStation) return;
 
     map.panTo({ lat: currentStation.lat, lng: currentStation.lng });
-    const targetZoom = focusMode ? 11 : 10;
-    if ((map.getZoom() ?? googleMapsConfig.defaultZoom) < targetZoom) {
-      map.setZoom(targetZoom);
+    if ((map.getZoom() ?? googleMapsConfig.defaultZoom) < SELECTED_ZOOM) {
+      map.setZoom(SELECTED_ZOOM);
     }
-  }, [currentId, focusMode, markerStations]);
+  }, [currentId, markerStations]);
 
   return (
-    <div
-      aria-hidden="true"
-      className={`absolute inset-0 overflow-hidden ${atmosphereClass}`}
-    >
-      {loadState !== "ready" && (
-        <QuietMapFallback loadState={loadState} />
-      )}
-      <div ref={containerRef} className="google-map-canvas" />
-    </div>
+    <>
+      {loadState !== "ready" && <QuietMapFallback loadState={loadState} />}
+      {/* Pointer only: every station is also a button in the Stations list. */}
+      <div ref={containerRef} className="map-canvas" aria-hidden="true" />
+    </>
   );
 }
 
@@ -330,8 +314,9 @@ function loadGoogleMapsApi(): Promise<GoogleMapsApi> {
 
 function getGoogleMapOptions(): GoogleMapOptions {
   return {
+    backgroundColor: MAP_BACKGROUND,
     center: googleMapsConfig.defaultCenter,
-    clickableIcons: true,
+    clickableIcons: false,
     /** Hides Google’s default control stack (zoom, Street View, fullscreen, scale, etc.). */
     disableDefaultUI: true,
     gestureHandling: "auto",
@@ -339,8 +324,10 @@ function getGoogleMapOptions(): GoogleMapOptions {
     /** Off so ← / → control stations (Player) instead of panning the map. */
     keyboardShortcuts: false,
     mapTypeControl: false,
-    /** Satellite imagery with Google’s roads and place-name labels (no custom tile overlay). */
-    mapTypeId: "hybrid",
+    /** A flat line drawing of the road map (googleMapStyle.ts). */
+    mapTypeId: "roadmap",
+    renderingType: "RASTER",
+    styles: LINE_MAP_STYLE,
     maxZoom: googleMapsConfig.maxZoom,
     minZoom: googleMapsConfig.minZoomFloor,
     scrollwheel: true,
@@ -357,28 +344,13 @@ function hasUsableCoordinates(station: Station): boolean {
   );
 }
 
-const MARKER_TEXT_MAX_DEFAULT = 22;
-
-function truncateMarkerDisplay(text: string, maxChars: number): string {
-  const t = text.trim();
-  const chars = [...t];
-  if (chars.length <= maxChars) return t;
-  return `${chars.slice(0, maxChars - 1).join("")}…`;
-}
-
 function QuietMapFallback({ loadState }: { loadState: LoadState }) {
   const hint =
     loadState === "missing-key"
-      ? "Add VITE_GOOGLE_MAPS_API_KEY to .env.local and restart the dev server."
+      ? "The map needs a Google Maps key. Add VITE_GOOGLE_MAPS_API_KEY to .env.local and restart the dev server. Stations still play from the Stations list."
       : loadState === "error"
-        ? "Google Maps did not load. Enable Maps JavaScript API, link billing, and add this site’s origin to the API key HTTP referrer allowlist."
+        ? "Google Maps did not load. Check that the Maps JavaScript API is enabled, billing is linked, and this site is on the key’s referrer list. Stations still play from the Stations list."
         : null;
 
-  return (
-    <div className="google-map-fallback">
-      {hint && (
-        <p className="google-map-fallback-hint">{hint}</p>
-      )}
-    </div>
-  );
+  return <div className="map-fallback">{hint && <p role="status">{hint}</p>}</div>;
 }
