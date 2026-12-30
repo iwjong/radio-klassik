@@ -13,7 +13,6 @@ Classical radio on a map: pick a station from **Google Maps**, stream via [Radio
 - **Tuning sound**: quiet filtered noise from [Tone.js](https://tonejs.github.io/) while a stream opens (`src/lib/tuner.ts`). It can be switched off in About.
 - **Stations**: search by name, country, code or tag; recently played; all stations by country. Recents and check results persist in `localStorage` under the Zustand key `radio-klassik-v1`.
 - **About**: credits and licences, settings (tuning sound, plain HTTP streams), a button to check all stations again, keyboard shortcuts, and a music quote.
-- **Quote pool page**: `quote-generator.html` (shuffle, copy quote, copy as TS array); linked from About.
 - **Design rules**: one stylesheet, `src/index.css`. Two colours (white on red), 1 px lines, square corners, one typeface (Schibsted Grotesk, SIL OFL 1.1), no shadows or gradients. Icons are [Phosphor](https://phosphoricons.com/).
 - **Logo**: a radio whose speaker is a globe, hatched in white on red (`src/assets/logo.svg`, shown in About). The home screen icons in `public/icons/` are renders of it. `public/favicon.svg` is the same radio in bold strokes, so it reads at 16 px.
 
@@ -40,13 +39,12 @@ Without a key, the map shows a short notice; the player and the Stations list st
 | `npm run build` | Typecheck + production build → `dist/` |
 | `npm run preview` | Serve `dist/` locally |
 | `npm run lint` | ESLint |
-| `npm run test` | Vitest |
 
 ## Google Maps (short)
 
 Enable **Maps JavaScript API**, set billing, and restrict the key to your origins if needed. Loader and map options live in `src/components/map/GoogleMapBackground.tsx` and `src/components/map/googleMapStyle.ts`. Optional: `VITE_GOOGLE_MAPS_MAP_ID` for a future vector / Advanced Marker setup.
 
-Full Pages deploy, referrer patterns, and key setup: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** (includes [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) and the `VITE_GOOGLE_MAPS_API_KEY` repo secret).
+GitHub Pages deploys run from [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which reads the key from the `VITE_GOOGLE_MAPS_API_KEY` repo secret.
 
 ## Station catalogue
 

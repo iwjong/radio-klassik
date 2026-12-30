@@ -157,10 +157,6 @@ const POSITIVE_TAGS = [
   "violin classical",
 ];
 
-export function getMirror() {
-  return CURRENT_MIRROR;
-}
-
 export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
@@ -224,16 +220,6 @@ export function scoreClassicalCandidate(input: {
   if (input.codec) score += 0.25;
   if ((input.bitrate ?? 0) > 0) score += 0.25;
   return score;
-}
-
-export function isLikelyClassical(name: string, tags: string[]): boolean {
-  return (
-    scoreClassicalCandidate({
-      name,
-      tags,
-      url: "https://example.invalid/stream",
-    }) >= CLASSICAL_SCORE_THRESHOLD
-  );
 }
 
 export function mapStation(
@@ -564,9 +550,4 @@ export async function reportClick(stationId: string): Promise<void> {
   } catch {
     // Analytics ping is best-effort.
   }
-}
-
-export function __resetRadioBrowserForTests() {
-  discoveredMirrors = null;
-  CURRENT_MIRROR = DEFAULT_MIRRORS[0];
 }

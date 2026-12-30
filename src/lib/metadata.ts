@@ -579,7 +579,6 @@ function normalizeRomanNumerals(value: string): string {
   return value.replace(/\b([ivx]{1,5})\./gi, (match) => match.toLocaleUpperCase());
 }
 
-export type MetadataTransitionPhase = "empty" | "steady" | "changing";
 export type MetadataPacingPhase = "empty" | "steady" | "holding" | "entering";
 
 export const METADATA_PACING_HOLD_MS = 720;
@@ -629,17 +628,6 @@ export function getNowPlayingPrimaryMapLine(
   const raw = metadata.raw?.trim();
   if (raw && raw.length >= 3) return raw;
   return fallback;
-}
-
-export function getMetadataTransitionPhase(
-  previous: NowPlayingMetadata | null,
-  current: NowPlayingMetadata | null,
-): MetadataTransitionPhase {
-  if (!current) return "empty";
-  if (!previous) return "changing";
-  return getMetadataDisplayKey(previous) === getMetadataDisplayKey(current)
-    ? "steady"
-    : "changing";
 }
 
 export function createMetadataPacingState(

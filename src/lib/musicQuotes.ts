@@ -1,4 +1,4 @@
-/** Famous lines about music — top bar (initial load + refresh when station changes) and quote generator page. */
+/** Famous lines about music. About shows one of them. */
 
 export interface MusicQuote {
   text: string;
@@ -117,13 +117,4 @@ export function getTopBarQuote(): MusicQuote {
     stableTopBarQuoteIndex = Math.floor(Math.random() * MUSIC_QUOTES.length);
   }
   return MUSIC_QUOTES[stableTopBarQuoteIndex]!;
-}
-
-export function formatMusicQuote(q: MusicQuote): string {
-  return `“${q.text}”\n${q.author}`;
-}
-
-/** Random quote (new each call) — for generator shuffle. */
-export function pickRandomMusicQuote(): MusicQuote {
-  return MUSIC_QUOTES[Math.floor(Math.random() * MUSIC_QUOTES.length)]!;
 }

@@ -150,9 +150,6 @@ export function AboutPage() {
           <blockquote>“{quote.text}”</blockquote>
           <figcaption>{quote.author}</figcaption>
         </figure>
-        <p>
-          <a href={`${import.meta.env.BASE_URL}quote-generator.html`}>All quotes</a>
-        </p>
       </section>
 
       <section className="section" aria-labelledby="credits-title">
