@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RawStation } from "./types";
+import { START_STATION_ID } from "./curatedStations";
 import {
   __resetRadioBrowserForTests,
   fetchClassicalStations,
@@ -166,6 +167,13 @@ describe("Radio Browser loading", () => {
       votes: 2400,
       curatedStationId: "bbc-radio-3",
     });
+  });
+
+  it("maps the Radio Browser names of KBS Classic FM to the start station", () => {
+    for (const name of ["KBS Classic FM", "kbs classic fm"]) {
+      const station = mapStation({ ...baseStation, name, countrycode: "KR", tags: "classical" });
+      expect(station).toMatchObject({ name: "KBS Classic FM", curatedStationId: START_STATION_ID });
+    }
   });
 
   it("returns a real empty result separately from a network failure", async () => {

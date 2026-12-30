@@ -4,6 +4,7 @@ import { Player } from "./components/Player";
 import { StationsPage } from "./components/StationsPage";
 import { TabBar, type Tab } from "./components/TabBar";
 import { useStore } from "./store/useStore";
+import { START_STATION_ID } from "./lib/curatedStations";
 import {
   fetchClassicalStations,
   isAbortError,
@@ -47,6 +48,15 @@ export default function App() {
         if (!active || requestId !== requestIdRef.current || s === null) return;
         setStations(s);
         setLoadError(null);
+        // When the app opens it tunes to the station heard last, or to the start station the
+        // first time. A browser that wants a tap before sound leaves it waiting on the play
+        // button (Player.tsx).
+        const { currentStationId, recent, selectStation } = useStore.getState();
+        const last = recent.find((id) => s.some((station) => station.id === id));
+        const start = s.find((station) =>
+          last ? station.id === last : station.curatedStationId === START_STATION_ID,
+        );
+        if (start && !currentStationId) selectStation(start.id);
       })
       .catch((e: unknown) => {
         if (!active || requestId !== requestIdRef.current || isAbortError(e)) {

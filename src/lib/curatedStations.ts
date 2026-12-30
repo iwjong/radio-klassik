@@ -157,7 +157,19 @@ export const CURATED_STATIONS: CuratedStation[] = [
     atmosphereHint: "coastal evening light",
     priorityScore: 7,
   },
+  {
+    id: "kbs-classic-fm",
+    matchNameIncludes: ["kbs classic fm", "kbs 1fm"],
+    countryCode: "KR",
+    preferredLabel: "KBS Classic FM",
+    priorityScore: 7,
+    // KBS, Yeouido, Seoul
+    location: { lat: 37.5249, lng: 126.9165 },
+  },
 ];
+
+/** The station the app tunes to the first time it opens, before any station has been heard (App.tsx). */
+export const START_STATION_ID = "kbs-classic-fm";
 
 export function applyCuratedStationLayer(station: Station): Station {
   const curated = findCuratedStation(station);
