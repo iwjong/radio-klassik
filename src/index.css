@@ -3,19 +3,20 @@
  * The grammar is the one Incipit uses (github.com/iwjong/incipit, src/lib/ui/tokens.css).
  *
  * COLOUR: two values, each with one job. The pair follows klim.co.nz's American Grotesk page.
- *   --bg     black   The whole app sits on it. It is also the land on the map.
- *   --text   red     All text, all icons, all control borders, every station mark.
- *   Selected, pressed or playing = red and black swapped.
- *   Red on black is 4.75:1, so no text is ever paler than --text.
- *   A station that is off air keeps the full red: its name drops to regular weight
+ *   --bg     red     The whole app sits on it. It is also the sea on the map.
+ *   --text   white   All text, all icons, all control borders, every station mark.
+ *   Selected, pressed or playing = white and red swapped.
+ *   White on red is 4.84:1, and 4.52:1 on --fill, so no text is ever paler than --text
+ *   and the red is not made lighter.
+ *   A station that is off air keeps the full white: its name drops to regular weight
  *   and its square gets small.
- *   --dim    red at 78 % on black (3.15:1): the small square of a station that is off air.
- *   --fill   red at 10 % on black: the row under the pointer.
+ *   --dim    white at 78 % on red (3.27:1): the small square of a station that is off air.
+ *   --fill   white at 10 % on red: the row under the pointer.
  *   The map is drawn faint so the stations stand apart: land is --fill, borders are --line,
- *   place names are red at 60 % (components/map/googleMapStyle.ts). Only the squares are full red.
+ *   place names are white at 60 % (components/map/googleMapStyle.ts). Only the squares are full white.
  *
  * LINE: always 1 px.
- *   --line   red at 45 % on black. Dividers between rows, section rules, frames.
+ *   --line   white at 45 % on red. Dividers between rows, section rules, frames.
  *   --text   borders of things you can press or type into.
  *
  * TYPE: one family, two weights (400, 700), two sizes.
@@ -50,8 +51,8 @@
   color-scheme: dark;
 
   /* Colour. The map style in components/map/googleMapStyle.ts repeats --bg, --text and --line. */
-  --bg: #000000;
-  --text: #f00a02;
+  --bg: #e40a02;
+  --text: #ffffff;
   --line: color-mix(in srgb, var(--text) 45%, var(--bg));
   --dim: color-mix(in srgb, var(--text) 78%, var(--bg));
   --fill: color-mix(in srgb, var(--text) 10%, var(--bg));
@@ -447,7 +448,7 @@ kbd {
   border-color: var(--line);
 }
 
-/* Pressed or playing: red and black swap. */
+/* Pressed or playing: white and red swap. */
 .btn-icon:active:not(:disabled),
 .btn-icon[aria-pressed="true"] {
   background: var(--text);
@@ -482,7 +483,7 @@ svg {
   min-width: 0;
 }
 
-/* On or off: a frame with a square that moves. On = filled with red. */
+/* On or off: a frame with a square that moves. On = filled with white. */
 .switch {
   position: relative;
   flex: none;
@@ -614,12 +615,12 @@ svg {
   white-space: nowrap;
 }
 
-/* Off air: the name loses its bold. A paler red would fall under 4.5:1. */
+/* Off air: the name loses its bold. A paler white would fall under 4.5:1. */
 .station-row[data-health="down"] strong {
   font-weight: var(--weight-regular);
 }
 
-/* The station that is selected: red and black swap. */
+/* The station that is selected: white and red swap. */
 .station-row[aria-current="true"] {
   background: var(--text);
   color: var(--bg);
@@ -703,7 +704,7 @@ svg {
   height: 10px;
   border: 1px solid var(--text);
   background: var(--text);
-  /* A black ring cuts the square out of the lines and names under it. */
+  /* A ring in --bg cuts the square out of the lines and names under it. */
   outline: 1px solid var(--bg);
 }
 
@@ -711,7 +712,7 @@ svg {
   background: var(--bg);
 }
 
-/* Off air: smaller and fainter. --dim is the least red that keeps 3:1 on the black land. */
+/* Off air: smaller and fainter. --dim is 3.06:1 on the land. */
 .rk-mark[data-health="down"] .rk-mark__dot {
   width: 6px;
   height: 6px;
@@ -745,7 +746,7 @@ svg {
   display: block;
 }
 
-/* Playing: red and black swap. */
+/* Playing: white and red swap. */
 .rk-mark--playing .rk-mark__label {
   background: var(--text);
   color: var(--bg);
@@ -835,6 +836,7 @@ svg {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .dock-controls {

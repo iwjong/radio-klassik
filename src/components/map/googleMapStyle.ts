@@ -50,18 +50,18 @@ export function getGoogleMapsScriptUrl(apiKey: string): string {
   return `https://maps.googleapis.com/maps/api/js?${params.toString()}`;
 }
 
-/** Mixes of --text (red) into --bg (black), as in index.css: 10 % is --fill, 45 % is --line. */
-const SEA = "#000000";
-const LAND = "#180100"; // 10 %
-const FAINT = "#3c0200"; // 25 %: roads, province lines
-const LINE = "#6c0401"; // 45 %: country borders
-const NAME = "#900601"; // 60 %: place names. 2.1:1 on the land, kept under the stations on purpose
+/** Mixes of --text (white) into --bg (red), as in index.css: 10 % is --fill, 45 % is --line. */
+const SEA = "#e40a02";
+const LAND = "#e7221b"; // 10 %
+const FAINT = "#eb4741"; // 25 %: roads, province lines
+const LINE = "#f07874"; // 45 %: country borders
+const NAME = "#f49d9a"; // 60 %: place names. 2.18:1 on the land, kept under the stations on purpose
 
 export const MAP_BACKGROUND = SEA;
 
 /**
- * A faint drawing under the stations: black sea, land one step off black, dark red lines and names.
- * Only the station squares are full red. Google cannot stroke a coastline, so the land tint draws it.
+ * A faint drawing under the stations: red sea, land one step off the red, pale lines and names.
+ * Only the station squares are full white. Google cannot stroke a coastline, so the land tint draws it.
  * No icons, no points of interest, no relief. JSON styles only work on a raster map.
  */
 export const LINE_MAP_STYLE: GoogleMapTypeStyle[] = [

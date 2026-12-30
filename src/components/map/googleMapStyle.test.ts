@@ -7,14 +7,14 @@ import {
 } from "./googleMapStyle";
 
 describe("google map style", () => {
-  it("draws the map flat: no icons, no points of interest, a faint land on a black sea", () => {
+  it("draws the map flat: no icons, no points of interest, a faint land on a red sea", () => {
     const find = (featureType: string | undefined, elementType: string) =>
       LINE_MAP_STYLE.find(
         (rule) => rule.featureType === featureType && rule.elementType === elementType,
       )?.stylers;
 
     expect(find(undefined, "labels.icon")).toEqual([{ visibility: "off" }]);
-    expect(find("landscape", "geometry")).toEqual([{ color: "#180100" }]);
+    expect(find("landscape", "geometry")).toEqual([{ color: "#e7221b" }]);
     expect(find("water", "geometry")).toEqual([{ color: MAP_BACKGROUND }]);
     expect(LINE_MAP_STYLE.find((rule) => rule.featureType === "poi")?.stylers).toEqual([
       { visibility: "off" },

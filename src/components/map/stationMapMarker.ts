@@ -8,7 +8,7 @@ export interface StationMarkerVisual {
   secondLine?: string | null;
   /** The selected station: a larger square and a label that stays open. */
   active: boolean;
-  /** The selected station is playing: its label swaps red and black. */
+  /** The selected station is playing: its label swaps white and red. */
   playing: boolean;
   health: HealthView;
   zIndex: number;

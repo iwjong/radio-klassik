@@ -6,15 +6,15 @@ Classical radio on a map: pick a station from **Google Maps**, stream via [Radio
 
 ## Features
 
-- **Map**: a flat line map (black sea, land one step off black, dark red borders and names, full red only for the stations) drawn with a Google Maps JSON style. Each station is a square. The selected one shows its name, and the composer and work when the stream sends them.
+- **Map**: a flat line map (red sea, land one step off the red, pale borders and names, full white only for the stations) drawn with a Google Maps JSON style. Each station is a square. The selected one shows its name, and the composer and work when the stream sends them.
 - **Station check**: the browser opens every stream once and remembers the answer (`src/lib/streamHealth.ts`). A solid square is on air, an empty square is not checked yet, a small faint square is off air. Off-air stations lose their bold, are sorted last, and skipped by previous and next. An answer is kept for a day when the stream played and for six hours when it did not.
 - **Player**: a dock above the tab bar with play or pause, previous and next. Tap the station name for details, volume and the station website. HLS streams play through [hls.js](https://github.com/video-dev/hls.js) where the browser cannot play them. A stream that stays silent for 15 seconds is marked off air. Lock screen and headset buttons work through the Media Session API.
 - **Tuning sound**: quiet filtered noise from [Tone.js](https://tonejs.github.io/) while a stream opens (`src/lib/tuner.ts`). It can be switched off in About.
 - **Stations**: search by name, country, code or tag; recently played; all stations by country. Recents and check results persist in `localStorage` under the Zustand key `radio-klassik-v1`.
 - **About**: credits and licences, settings (tuning sound, plain HTTP streams), a button to check all stations again, keyboard shortcuts, and a music quote.
 - **Quote pool page**: `quote-generator.html` (shuffle, copy quote, copy as TS array); linked from About.
-- **Design rules**: one stylesheet, `src/index.css`. Two colours (red on black), 1 px lines, square corners, one typeface (Schibsted Grotesk, SIL OFL 1.1), no shadows or gradients. Icons are [Phosphor](https://phosphoricons.com/).
-- **Logo**: a radio whose speaker is a globe, hatched in black on red (`src/assets/logo.svg`, shown in About). The home screen icons in `public/icons/` are renders of it. `public/favicon.svg` is the same radio in bold strokes, so it reads at 16 px.
+- **Design rules**: one stylesheet, `src/index.css`. Two colours (white on red), 1 px lines, square corners, one typeface (Schibsted Grotesk, SIL OFL 1.1), no shadows or gradients. Icons are [Phosphor](https://phosphoricons.com/).
+- **Logo**: a radio whose speaker is a globe, hatched in white on red (`src/assets/logo.svg`, shown in About). The home screen icons in `public/icons/` are renders of it. `public/favicon.svg` is the same radio in bold strokes, so it reads at 16 px.
 
 ## Quick start
 
